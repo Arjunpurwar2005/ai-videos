@@ -1,0 +1,126 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#111}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const mode = q.get('mode') || 'sheet';
+const W = +q.get('w') || 1600, H = +q.get('h') || 1000;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setScissorTest(true);
+document.body.appendChild(renderer.domElement);
+const L = new GLTFLoader();
+function shade(root) { root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.material.needsUpdate = true; } }); }
+function makeScene(bg) {
+  const s = new THREE.Scene(); s.background = new THREE.Color(bg);
+  s.add(new THREE.HemisphereLight(0xfff4e6, 0x3a3440, 1.1));
+  const key = new THREE.DirectionalLight(0xffe2c4, 2.4); key.position.set(1.4, 2.6, 2.2); key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -1.5; key.shadow.camera.right = 1.5; key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -0.5; key.shadow.bias = -0.0004; s.add(key);
+  const rim = new THREE.DirectionalLight(0x9fc4ff, 1.6); rim.position.set(-2, 2.2, -2.2); s.add(rim);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.55); fill.position.set(-1.8, 1.2, 2.5); s.add(fill);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(1.2, 48), new THREE.MeshStandardMaterial({ color: 0x2b2a33, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+  return s;
+}
+function view(scene, cam, x, y, w, h) { renderer.setViewport(x, H - y - h, w, h); renderer.setScissor(x, H - y - h, w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); renderer.render(scene, cam); }
+const label = (t, x, y, size = 22, color = '#fff') => { const d = document.createElement('div'); d.textContent = t; Object.assign(d.style, { position: 'absolute', left: x + 'px', top: y + 'px', font: `600 ${size}px Segoe UI, Arial`, color, textShadow: '0 1px 3px #000' }); document.body.appendChild(d); };
+
+window.run = async (dir, prefix, title) => {
+  if (mode === 'sheet') {
+    const vs = ['mouth_rest', 'expr_stressed', 'expr_surprised', 'expr_confused', 'expr_pleading', 'expr_relieved', 'expr_smirk', 'expr_eyeroll', 'mouth_AI', 'mouth_E', 'mouth_O', 'mouth_U', 'mouth_MBP', 'mouth_FV'];
+    const gl = await Promise.all(vs.map(v => L.loadAsync(`${dir}/${prefix}_${v}.glb`)));
+    // full body hero (3/4)
+    const sA = makeScene(0x3a3744); const a = gl[0].scene; shade(a); a.rotation.y = 0.45; sA.add(a);
+    const camA = new THREE.PerspectiveCamera(30, 1, 0.05, 50); camA.position.set(0.5, 1.05, 3.4); camA.lookAt(0, 0.82, 0);
+    view(sA, camA, 0, 0, 560, H);
+    // head-and-shoulders front
+    const sB = makeScene(0x2e2c36); const b = gl[0].scene.clone(); b.rotation.y = 0; sB.add(b);
+    // faces grid
+    const cols = 5, cw = (W - 560) / cols, ch = H / 3;
+    vs.forEach((v, i) => {
+      const s = makeScene(0x403d4b); let m;
+      if (i === 0) m = gl[0].scene.clone();
+      else { m = gl[0].scene.clone(); const f = m.getObjectByName('Face'); f.visible = false; const vf = gl[i].scene.getObjectByName('Face'); f.parent.add(vf); }
+      shade(m); m.rotation.y = 0.22; s.add(m);
+      const c = new THREE.PerspectiveCamera(26, 1, 0.05, 50); c.position.set(0.24, 1.48, 1.22); c.lookAt(0, 1.45, 0);
+      const k = i < 8 ? i : i + 2; // leave gap? keep simple ordering
+      const col = i % cols, row = Math.floor(i / cols);
+      view(s, c, 560 + col * cw, row * ch, cw, ch);
+      label(v.replace('mouth_', 'mouth ').replace('expr_', ''), 560 + col * cw + 10, row * ch + ch - 34, 18);
+    });
+    // turnaround in last cell
+    const s = makeScene(0x403d4b); const back = gl[0].scene.clone(); back.rotation.y = Math.PI - 0.6; s.add(back);
+    const c = new THREE.PerspectiveCamera(30, 1, 0.05, 50); c.position.set(0, 1.05, 3.0); c.lookAt(0, 0.88, 0);
+    view(s, c, 560 + 4 * cw, 2 * ch, cw, ch); label('back', 560 + 4 * cw + 10, 2 * ch + ch - 34, 18);
+    label(title, 16, 14, 26);
+  } else if (mode === 'lineup') {
+    const items = JSON.parse(decodeURIComponent(q.get('items')));
+    const gl = await Promise.all(items.map(it => L.loadAsync(`${it.dir}/${it.prefix}_mouth_rest.glb`)));
+    const s = makeScene(0x35323f);
+    s.children.filter(o => o.isMesh).forEach(o => o.scale.set(6, 6, 6));
+    const n = items.length, sp = 0.62;
+    gl.forEach((g, i) => { const m = g.scene; shade(m); m.position.x = (i - (n - 1) / 2) * sp; m.rotation.y = 0.25; s.add(m); });
+    const key = s.children.find(o => o.isDirectionalLight); key.shadow.camera.left = -4; key.shadow.camera.right = 4; key.shadow.camera.updateProjectionMatrix();
+    const c = new THREE.PerspectiveCamera(22, 1, 0.1, 100); c.position.set(0, 1.1, 8.2); c.lookAt(0, 0.82, 0);
+    view(s, c, 0, 0, W, H);
+    items.forEach((it, i) => { const v = new THREE.Vector3((i - (n - 1) / 2) * sp, 0, 0.3).project(c); label(it.name, (v.x + 1) / 2 * W - 45, (1 - v.y) / 2 * H + 18, 20); });
+  } else if (mode === 'heads') {
+    const items = JSON.parse(decodeURIComponent(q.get('items')));
+    const gl = await Promise.all(items.map(it => L.loadAsync(`${it.dir}/${it.prefix}_mouth_rest.glb`)));
+    const cols = 5, cw = W / cols, ch = H / Math.ceil(items.length / cols);
+    gl.forEach((g, i) => {
+      const s = makeScene(0x2b2f45); const m = g.scene; shade(m); m.rotation.y = 0.3; s.add(m);
+      const b = new THREE.Box3().setFromObject(m.getObjectByName('Head')); const c0 = b.getCenter(new THREE.Vector3());
+      const c = new THREE.PerspectiveCamera(30, 1, 0.05, 50); c.position.set(c0.x + 0.15, c0.y - 0.02, 1.05); c.lookAt(c0.x, c0.y - 0.06, 0);
+      view(s, c, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch);
+      label(items[i].name, (i % cols) * cw + 12, Math.floor(i / cols) * ch + ch - 36, 20);
+    });
+  } else if (mode === 'rig') {
+    // same steps as the /3d template: swap face parts, repivot joints, pose
+    const RV = ['mouth_rest','mouth_AI','mouth_E','mouth_O','mouth_U','mouth_MBP','mouth_FV','expr_stressed','expr_eyeroll','expr_pleading','expr_surprised','expr_confused','expr_relieved','expr_smirk'];
+    const rg = await Promise.all(RV.map(v => L.loadAsync(`${dir}/${prefix}_${v}.glb`)));
+    const riya = rg[0].scene; shade(riya); const Rn = n => riya.getObjectByName(n);
+    function repivot(node, P) { const inner = new THREE.Group(); [...node.children].forEach(c => inner.add(c)); inner.position.copy(P).negate(); node.add(inner); node.position.add(P); return node; }
+    function boxOf(objs) { const b = new THREE.Box3(); objs.forEach(o => b.expandByObject(o)); return b; }
+    const face = Rn('Face'); const PARTS = ['Brow_L','Brow_R','Eye_L','Eye_R','Mouth']; const varParts = {}; const missing = [];
+    RV.forEach((v, i) => { const src = i === 0 ? riya : rg[i].scene; if (i) shade(src); const parts = {};
+      PARTS.forEach(p => { const n = src.getObjectByName(p); if (!n) { missing.push(v + ':' + p); return; } if (i) face.add(n); parts[p] = n;
+        if (p.startsWith('Eye')) { const c = new THREE.Box3().setFromObject(n).getCenter(new THREE.Vector3()); repivot(n, c); } }); varParts[v] = parts; });
+    riya.updateMatrixWorld(true);
+    const meshKids = n => n.children.filter(c => c.isMesh); const pv = {};
+    for (const sd of ['L','R']) { const up = Rn('Sleeve_Top_' + sd), el = Rn('Elbow_' + sd);
+      const bU = new THREE.Box3().setFromObject(up); const ps = bU.getCenter(new THREE.Vector3()); ps.y = bU.max.y - .03;
+      const bE = boxOf(meshKids(el)); const pe = bE.isEmpty() ? new THREE.Box3().setFromObject(Rn('Sleeve_Fore_' + sd)).max : bE.getCenter(new THREE.Vector3());
+      pv['s' + sd] = ps; pv['e' + sd] = pe; if (bE.isEmpty()) missing.push('elbow mesh ' + sd); }
+    repivot(Rn('Shoulder_L'), pv.sL); repivot(Rn('Shoulder_R'), pv.sR); riya.updateMatrixWorld(true);
+    repivot(Rn('Elbow_L'), pv.eL); repivot(Rn('Elbow_R'), pv.eR); riya.updateMatrixWorld(true);
+    const headB = new THREE.Box3().setFromObject(Rn('Head')); const neckP = new THREE.Vector3((headB.min.x + headB.max.x) / 2, headB.min.y + .03, (headB.min.z + headB.max.z) / 2);
+    repivot(Rn('Head_Pivot'), neckP);
+    const spineB = new THREE.Box3().setFromObject(Rn('Tee')); repivot(Rn('Spine'), new THREE.Vector3(0, spineB.min.y, 0));
+    // pose: wave + talk + surprised
+    const expr = q.get('expr') || 'surprised', vis = q.get('vis') || 'mouth_AI';
+    Object.values(varParts).forEach(P => Object.values(P).forEach(n => n.visible = false));
+    const EX = varParts['expr_' + expr]; ['Brow_L','Brow_R','Eye_L','Eye_R'].forEach(n => EX[n].visible = true); varParts[vis].Mouth.visible = true;
+    Rn('Shoulder_R').rotation.z = -2.2; Rn('Elbow_R').rotation.z = -0.9; Rn('Elbow_R').rotation.x = -0.3;
+    Rn('Shoulder_L').rotation.x = -0.5; Rn('Elbow_L').rotation.x = -1.3;
+    Rn('Head_Pivot').rotation.z = 0.12; Rn('Head_Pivot').rotation.x = 0.06; Rn('Spine').rotation.y = 0.15;
+    const s = makeScene(0x3d3a48); s.add(riya); riya.rotation.y = 0.35;
+    const c = new THREE.PerspectiveCamera(28, 1, 0.05, 50); c.position.set(0.4, 1.15, 3.0); c.lookAt(0, 0.95, 0);
+    view(s, c, 0, 0, W, H); label(title + (missing.length ? '  MISSING: ' + missing.join(', ') : '  rig OK'), 12, 10, 20, missing.length ? '#ff8080' : '#9f9');
+    window.rigMissing = missing;
+  } else if (mode === 'face') {
+    const v = q.get('v') || 'mouth_rest';
+    const g = await L.loadAsync(`${dir}/${prefix}_${v}.glb`); const s = makeScene(0x403d4b); shade(g.scene); g.scene.rotation.y = +(q.get('ry') || 0.25); s.add(g.scene);
+    const c = new THREE.PerspectiveCamera(+(q.get('fov') || 30), 1, 0.05, 50); c.position.set(+(q.get('cx') || 0.3), +(q.get('cy') || 1.45), +(q.get('cz') || 1.3)); c.lookAt(0, +(q.get('ly') || 1.42), 0);
+    view(s, c, 0, 0, W, H);
+  }
+  return 'ok';
+};
+window.ready = true;
+</script></body></html>

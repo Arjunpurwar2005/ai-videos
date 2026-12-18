@@ -1,0 +1,78 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#111}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const W = +q.get('w') || 1800, H = +q.get('h') || 1000, flatS = q.get('flat') === '1';
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.setScissorTest(true);
+document.body.appendChild(renderer.domElement);
+const L = new GLTFLoader();
+const deg = d => d * Math.PI / 180;
+function shade(root) { root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (flatS) o.material.flatShading = true; o.material.needsUpdate = true; } }); }
+function repivot(node, P) { const inner = new THREE.Group(); [...node.children].forEach(c => inner.add(c)); inner.position.copy(P).negate(); node.add(inner); node.position.add(P); return node; }
+function makeScene(bg, night) {
+  const s = new THREE.Scene(); s.background = new THREE.Color(bg);
+  s.add(new THREE.HemisphereLight(0xfff4e6, 0x3a3440, night ? 0.6 : 1.1));
+  const key = new THREE.DirectionalLight(0xffe2c4, 2.4); key.position.set(1.4, 2.6, 2.2); key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -1.5; key.shadow.camera.right = 1.5; key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -0.5; key.shadow.bias = -0.0004; s.add(key);
+  const rim = new THREE.DirectionalLight(0x9fc4ff, 1.6); rim.position.set(-2, 2.2, -2.2); s.add(rim);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.55); fill.position.set(-1.8, 1.2, 2.5); s.add(fill);
+  return s;
+}
+function view(scene, cam, x, y, w, h) { renderer.setViewport(x, H - y - h, w, h); renderer.setScissor(x, H - y - h, w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); renderer.render(scene, cam); }
+const label = (t, x, y, size = 22, color = '#fff') => { const d = document.createElement('div'); d.textContent = t; Object.assign(d.style, { position: 'absolute', left: x + 'px', top: y + 'px', font: `600 ${size}px Segoe UI, Arial`, color, textShadow: '0 1px 3px #000' }); document.body.appendChild(d); };
+const BV = ['neutral', 'deadpan', 'happy', 'surprised', 'thinking', 'wink'];
+// exactly the /3d template's Botza setup
+async function loadBotza() {
+  const bg = await Promise.all(BV.map(v => L.loadAsync(`/botza/Botza_${v}.glb`)));
+  const botza = bg[0].scene; shade(botza);
+  const bHead = botza.getObjectByName('Head_Pivot'); const bVar = {};
+  BV.forEach((v, i) => { const src = i ? bg[i].scene : botza; if (i) shade(src); const hp = src.getObjectByName('Head_Pivot'); const kids = [...hp.children]; const grp = new THREE.Group(); kids.forEach(k => grp.add(k)); bHead.add(grp); bVar[v] = grp; });
+  botza.updateMatrixWorld(true);
+  const bhb = new THREE.Box3().setFromObject(bHead); const bNeck = new THREE.Vector3((bhb.min.x + bhb.max.x) / 2, bhb.min.y, (bhb.min.z + bhb.max.z) / 2);
+  repivot(bHead, bNeck);
+  const armL = botza.getObjectByName('Arm_L_Pivot'), armR = botza.getObjectByName('Arm_R_Pivot');
+  [armL, armR].forEach(a => { if (!a) return; const b = new THREE.Box3().setFromObject(a); const c = b.getCenter(new THREE.Vector3()); c.y = b.max.y - .005; repivot(a, c); });
+  const set = e => { for (const v of BV) bVar[v].visible = v === e; };
+  return { botza, bHead, armL, armR, set, ok: !!(bHead && armL && armR) };
+}
+window.ready = true;
+window.run = async () => {
+  const hero = await loadBotza(); hero.set('neutral');
+  const sA = makeScene(0x3a3744); const gA = new THREE.Group(); gA.add(hero.botza); gA.scale.setScalar(1.75); gA.rotation.y = 0.5; sA.add(gA);
+  const fl = new THREE.Mesh(new THREE.CircleGeometry(0.6, 48), new THREE.MeshStandardMaterial({ color: 0x2b2a33, roughness: .9 })); fl.rotation.x = -Math.PI / 2; fl.receiveShadow = true; sA.add(fl);
+  const camA = new THREE.PerspectiveCamera(30, 1, 0.01, 20); camA.position.set(0.25, 0.3, 1.05); camA.lookAt(0, 0.19, 0);
+  view(sA, camA, 0, 0, 520, H / 2 + 120); label('Botza', 16, 14, 26);
+  // rig test: big head tilt + arm swing
+  const rg = await loadBotza(); rg.set('happy');
+  rg.bHead.rotation.set(deg(-8), deg(18), deg(14)); rg.armL.rotation.z = deg(55); rg.armR.rotation.z = deg(-25);
+  const sR = makeScene(0x34323e); const gR = new THREE.Group(); gR.add(rg.botza); gR.scale.setScalar(1.75); sR.add(gR);
+  const camR = new THREE.PerspectiveCamera(30, 1, 0.01, 20); camR.position.set(0, 0.22, 1.0); camR.lookAt(0, 0.2, 0);
+  view(sR, camR, 0, H / 2 + 120, 520, H / 2 - 120); label(rg.ok ? 'rig OK (head + arms pose)' : 'rig MISSING', 14, H / 2 + 130, 18, rg.ok ? '#9f9' : '#f66');
+  // expressions
+  const cols = 3, cw = (W - 520 - 520) / cols, ch = H / 2;
+  for (let i = 0; i < BV.length; i++) {
+    const b = await loadBotza(); b.set(BV[i]);
+    const s = makeScene(0x403d4b); const g = new THREE.Group(); g.add(b.botza); g.scale.setScalar(1.75); g.rotation.y = 0.18; s.add(g);
+    const c = new THREE.PerspectiveCamera(26, 1, 0.01, 20); c.position.set(0.05, 0.27, 0.9); c.lookAt(0, 0.215, 0);
+    const col = i % cols, row = Math.floor(i / cols);
+    view(s, c, 520 + col * cw, row * ch, cw, ch); label(BV[i], 520 + col * cw + 10, row * ch + ch - 34, 20);
+  }
+  // desk scale check, like the template: desk top y .752, scale 1.75, next to a person
+  const d = await loadBotza(); d.set('wink');
+  const sD = makeScene(0x1d2030, true);
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.7), new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: .7 })); desk.position.set(0.1, 0.732, -0.1); desk.receiveShadow = true; sD.add(desk);
+  const fl2 = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 0x2b2a33 })); fl2.rotation.x = -Math.PI / 2; sD.add(fl2);
+  const BG = new THREE.Group(); BG.add(d.botza); BG.scale.setScalar(1.75); BG.position.set(.36, .752, -.08); BG.rotation.y = -.35; sD.add(BG);
+  try { const p = await L.loadAsync('/female/02-explainer/ExplainerF_mouth_rest.glb'); shade(p.scene); p.scene.position.set(-0.45, 0, 0.2); p.scene.rotation.y = 0.3; sD.add(p.scene); } catch (e) {}
+  const camD = new THREE.PerspectiveCamera(32, 1, 0.05, 30); camD.position.set(0.2, 1.25, 3.1); camD.lookAt(0, 0.9, 0);
+  view(sD, camD, W - 520, 0, 520, H); label('desk scale (template)', W - 510, 14, 18);
+};
+</script></body></html>
