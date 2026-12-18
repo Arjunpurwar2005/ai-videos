@@ -1,0 +1,18 @@
+# secrets: never commit
+.env
+.claude/settings.local.json
+
+# dependencies and caches
+node_modules/
+__pycache__/
+
+# big generated media (rebuild or share the folders directly)
+*.mp3
+*.wav
+*.m4a
+*.glb
+reels/*/models/
+reels/batch/
+reels/_work/batch_raw/
+reels/_work/*/lines/
+reels/_work/*/raw/
